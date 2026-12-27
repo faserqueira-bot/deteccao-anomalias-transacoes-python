@@ -1,150 +1,122 @@
-# Data Pilot — Análise Inteligente de Dados com Agentes de IA
+# Detecção de Anomalias em Transações em Python
 
-Projeto final do bootcamp **Santander - Dados com Python e IA**, da DIO.
+Projeto desenvolvido para o bootcamp **Santander - Dados com Python e IA**, da DIO.
 
-O Data Pilot é um painel de vendas em Python que também conversa: o usuário pergunta em português e um agente de IA responde usando métricas calculadas pelo código. A regra central é simples: **o Python calcula, a IA só explica**. Assim, o modelo não inventa números.
+O objetivo é detectar transações fraudulentas de cartão de crédito com machine learning, tratando o forte desbalanceamento entre transações normais e fraudes.
 
-## O que o projeto faz
+## Problema e desbalanceamento
 
-A aplicação tem dois menus:
+A base possui 284.807 transações, das quais apenas 492 são fraudes (0,1727%). Por isso, acurácia isolada é uma métrica enganosa: prever “não é fraude” para todas as transações produziria cerca de 99,83% de acurácia, mas não detectaria nenhuma fraude.
 
-1. **Painel de vendas**
-   - Receita total
-   - Pedidos concluídos
-   - Ticket médio
-   - Receita média por cliente
-   - Filtro por categoria
-   - Gráfico de receita por mês
-   - Gráfico de receita por categoria
-   - Gráfico das cinco cidades com maior receita
+A avaliação prioriza, para a classe de fraude:
 
-2. **Conversar com os dados**
-   - Perguntas em linguagem natural
-   - O modelo escolhe qual função de métrica chamar
-   - O Python executa o cálculo
-   - O modelo explica o resultado retornado pela função
+- **Recall:** proporção das fraudes detectadas.
+- **Precisão:** proporção dos alertas que realmente eram fraudes.
+- **F1:** equilíbrio entre precisão e recall.
+- **AUC-ROC e PR-AUC:** qualidade da ordenação das transações por risco, com destaque para PR-AUC por causa da classe rara.
 
-Exemplos de perguntas:
+## Base de dados
 
-- “Qual foi a receita total?”
-- “Qual é o ticket médio de Eletrônicos?”
-- “Quantos pedidos concluídos tivemos?”
-- “Qual é a receita média por cliente?”
-- “Quais são as cinco cidades que mais vendem?”
+O notebook lê o arquivo `creditcard.csv` pelo link indicado no desafio:
 
-## Origem e preparação dos dados
+https://storage.googleapis.com/download.tensorflow.org/data/creditcard.csv
 
-Os dados estão em `data/sales.csv`, uma base de vendas criada para este projeto, com pedidos, datas, clientes, cidades, categorias, produtos, quantidades, preços e status.
+O dataset não é incluído neste repositório.
 
-O script `scripts/preparar_dados.py`:
+## Preparação dos dados
 
-1. Lê `data/sales.csv` com pandas.
-2. Remove linhas duplicadas.
-3. Converte a coluna de data.
-4. Padroniza o status, removendo espaços, caixa alta e acentos.
-5. Cria a coluna `receita`, calculada por `quantidade * preco_unitario`.
-6. Salva `data/sales_tratado.csv` com `;` como separador e vírgula como decimal.
+1. Remoção de 1.081 linhas duplicadas, restando 283.726 registros.
+2. Separação estratificada entre treino e teste na proporção de 80/20, com `random_state=42`.
+3. Padronização de `Time` e `Amount` com `StandardScaler`, ajustado somente nos dados de treino.
+4. Aplicação de SMOTE somente no conjunto de treino.
+5. Conjunto de teste mantido desbalanceado, com 56.746 transações e 95 fraudes, para representar melhor o problema real.
 
-Todas as métricas consideram somente pedidos com status `concluido`.
+## Modelos comparados
 
-## Melhoria escolhida
+Foram treinados e comparados:
 
-A melhoria implementada foi uma **métrica nova: receita média por cliente**, disponível tanto no painel quanto no chat por meio de uma ferramenta própria.
+- Regressão Logística
+- Random Forest
+- XGBoost
 
-Também foi incluído um gráfico das cinco cidades com maior receita.
+Resultados no conjunto de teste, com o limiar padrão de 0,50:
 
-## Ferramentas que o modelo pode chamar
+| Modelo | Precisão | Recall | F1 | AUC-ROC | PR-AUC |
+|---|---:|---:|---:|---:|---:|
+| Regressão Logística | 0,0530 | 0,8737 | 0,1000 | 0,9619 | 0,6769 |
+| Random Forest | 0,9231 | 0,7579 | 0,8324 | 0,9678 | 0,7983 |
+| XGBoost | 0,5833 | 0,8105 | 0,6784 | 0,9740 | 0,8073 |
 
-O agente usa function calling com estas ferramentas:
+A Random Forest obteve o melhor F1 no limiar padrão. O XGBoost apresentou melhor AUC-ROC e PR-AUC, indicando melhor ordenação das transações por risco, e foi escolhido para otimização.
 
-- `receita_total(categoria=None)`
-- `total_pedidos(categoria=None)`
-- `ticket_medio(categoria=None)`
-- `receita_media_por_cliente(categoria=None)`
-- `receita_por_mes(categoria=None)`
-- `receita_por_categoria()`
-- `top_cidades(limite=5)`
+## Otimização do XGBoost
 
-Cada ferramenta é descrita com nome, descrição e parâmetros. O modelo escolhe a ferramenta, o Python executa a função correspondente e o resultado volta para o modelo formular a resposta.
+A busca de hiperparâmetros usou `RandomizedSearchCV`, validação cruzada estratificada e PR-AUC como métrica de seleção. O SMOTE foi colocado dentro do pipeline de validação para ser aplicado apenas nos dados de treino de cada dobra, evitando vazamento de dados.
 
-## Tecnologias
+Melhores parâmetros encontrados:
 
-- Python
-- pandas
-- Streamlit
-- Plotly
-- OpenRouter
-- Modelo gratuito `openrouter/free`
-- Function calling
+- `n_estimators=300`
+- `max_depth=4`
+- `learning_rate=0,1`
 
-## Como instalar e rodar
+Melhor PR-AUC na validação cruzada: **0,8309**.
 
-Crie e ative um ambiente virtual, depois instale as dependências:
+Resultado do XGBoost otimizado no teste, ainda com limiar 0,50:
 
-```bash
-pip install -r requirements.txt
-```
+- Precisão: **0,4938**
+- Recall: **0,8316**
+- F1: **0,6196**
+- AUC-ROC: **0,9695**
+- PR-AUC: **0,8162**
+- Fraudes detectadas: **79 de 95**
+- Fraudes perdidas: **16**
+- Alarmes falsos: **81**
 
-Prepare os dados:
+## Escolha do limiar de decisão
 
-```bash
-python scripts/preparar_dados.py
-```
+Também foram comparados três limiares para o XGBoost otimizado:
 
-Copie o arquivo de exemplo de variáveis de ambiente:
+| Limiar | Precisão | Recall | F1 | Alarmes falsos | Fraudes perdidas |
+|---:|---:|---:|---:|---:|---:|
+| 0,30 | 0,3152 | 0,8526 | 0,4602 | 176 | 14 |
+| 0,50 | 0,4938 | 0,8316 | 0,6196 | 81 | 16 |
+| 0,70 | 0,6333 | 0,8000 | 0,7070 | 44 | 19 |
 
-```bash
-cp .env.example .env
-```
+O limiar escolhido foi **0,70**, porque apresentou o melhor F1 entre os valores testados e reduziu fortemente os alarmes falsos, mantendo recall de 80%.
 
-No Windows PowerShell:
+## Explicabilidade com SHAP
 
-```powershell
-Copy-Item .env.example .env
-```
+A análise SHAP do XGBoost otimizado indicou como variáveis mais importantes:
 
-Edite o `.env` e coloque sua chave do OpenRouter:
+1. `V14`
+2. `V4`
+3. `V12`
+4. `V1`
+5. `V8`
 
-```text
-OPENROUTER_API_KEY=sua_chave_aqui
-OPENROUTER_MODEL=openrouter/free
-```
+As variáveis `V1` a `V28` são componentes anonimizados da base, portanto o resultado mostra quais padrões anonimizados mais influenciam o modelo, sem permitir uma interpretação direta de negócio para cada variável.
 
-O arquivo `.env` está no `.gitignore` e não deve ser enviado ao GitHub. Somente o `.env.example` é versionado.
+## Adaptações realizadas nesta implementação
 
-Rode a aplicação com Streamlit:
+- Uso de PR-AUC como métrica principal da busca de hiperparâmetros, por ser mais informativa para a classe rara.
+- SMOTE dentro do pipeline de validação cruzada, evitando vazamento entre treino e validação.
+- Comparação explícita de limiares de decisão, em vez de aceitar automaticamente o limiar padrão de 0,50.
+- Inclusão das curvas ROC e Precision-Recall para comparar os modelos.
+- Uso do SHAP para identificar as variáveis que mais influenciaram o modelo otimizado.
 
-```bash
-streamlit run app.py
-```
+## Arquivo do projeto
 
-## Estrutura do projeto
+- `deteccao_anomalias_transacoes.ipynb` — notebook com preparação dos dados, treinamento, avaliação, curvas, otimização e explicabilidade.
 
-```text
-data-pilot/
-├── app.py
-├── requirements.txt
-├── .env.example
-├── .gitignore
-├── README.md
-├── assets/
-├── data/
-│   ├── sales.csv
-│   └── sales_tratado.csv
-├── scripts/
-│   └── preparar_dados.py
-└── src/
-    ├── __init__.py
-    ├── agente.py
-    └── metricas.py
-```
+## Como executar
 
-## Evidências de funcionamento
+1. Abra o notebook no Google Colab ou em outro ambiente Jupyter.
+2. Execute as células na ordem.
+3. A célula de instalação baixa `imbalanced-learn`, `xgboost` e `shap`.
+4. O dataset é lido diretamente pelo link indicado acima.
 
-Prints do painel e de uma conversa respondida serão adicionados à pasta `assets/` após a execução local e referenciados nesta seção.
+## Limitações
 
-## Observações
-
-- O modelo gratuito do OpenRouter pode ter limite de uso e variação de velocidade; uma resposta do chat pode falhar ocasionalmente.
-- Se a conta do OpenRouter já teve crédito, o roteador `openrouter/free` pode escolher um modelo pago em algumas situações. Convém acompanhar o saldo.
-- Os números do chat e do painel vêm das mesmas funções em `src/metricas.py`, garantindo consistência entre as duas telas.
+- As variáveis anonimizadas limitam a interpretação de negócio.
+- A busca de hiperparâmetros foi reduzida para caber no tempo e nos recursos do ambiente.
+- O limiar ideal em produção dependeria do custo relativo entre perder uma fraude e gerar um alarme falso.
